@@ -45,6 +45,15 @@ function escapeHtml(value) {
     .replace(/"/g, "&quot;");
 }
 
+function switchTab(tabName) {
+  document.querySelectorAll(".tab-btn").forEach((button) => {
+    button.classList.toggle("active", button.dataset.tab === tabName);
+  });
+  document.querySelectorAll(".tab-panel").forEach((panel) => {
+    panel.classList.toggle("active", panel.id === `tab-${tabName}`);
+  });
+}
+
 async function loadInitial() {
   try {
     const health = await api("/api/health");
@@ -66,11 +75,11 @@ async function loadDashboard() {
   renderDashboard(data);
 }
 
-async function parseAndSync() {
+async function parseCandidate() {
   const message = $("messageInput").value.trim();
   if (!message) return;
   $("parseBtn").disabled = true;
-  $("parseBtn").textContent = "解析中";
+  $("parseBtn").textContent = "AI 解析中";
   try {
     const data = await api("/api/parse", {
       method: "POST",
@@ -78,27 +87,34 @@ async function parseAndSync() {
     });
     lastExtraction = data.extraction;
     renderExtraction(data.extraction, data.modelSource, data.action);
-    await loadCandidates();
-    renderDashboard(data.dashboard);
+    $("syncBtn").disabled = false;
+    await loadDashboard();
   } finally {
     $("parseBtn").disabled = false;
-    $("parseBtn").textContent = "解析并同步";
+    $("parseBtn").textContent = "AI 解析";
   }
 }
 
-async function reviewCurrent(event) {
-  event.preventDefault();
+async function syncReviewedCandidate(event) {
+  event?.preventDefault();
   if (!lastExtraction?.id) return;
   const formData = new FormData($("reviewForm"));
   const reviewedFields = Object.fromEntries(formData.entries());
-  const data = await api("/api/review", {
-    method: "POST",
-    body: JSON.stringify({ id: lastExtraction.id, fields: reviewedFields })
-  });
-  lastExtraction = data.candidate;
-  renderExtraction(data.candidate, "human-review", "reviewed");
-  await loadCandidates();
-  renderDashboard(data.dashboard);
+  $("syncBtn").disabled = true;
+  $("syncBtn").textContent = "同步中";
+  try {
+    const data = await api("/api/review", {
+      method: "POST",
+      body: JSON.stringify({ id: lastExtraction.id, fields: reviewedFields })
+    });
+    lastExtraction = data.candidate;
+    renderExtraction(data.candidate, "human-review", "synced");
+    await Promise.all([loadCandidates(), loadDashboard()]);
+    switchTab("table");
+  } finally {
+    $("syncBtn").disabled = false;
+    $("syncBtn").textContent = "确认同步到招聘表";
+  }
 }
 
 async function resetData() {
@@ -120,7 +136,7 @@ function renderExtraction(candidate, modelSource = "--", action = "") {
     $("reviewBadge").className = "badge";
     $("modelSource").textContent = "模型来源：--";
     $("reviewList").innerHTML = "<li>等待企微消息解析</li>";
-    $("reviewBtn").disabled = true;
+    $("syncBtn").disabled = true;
     fields.forEach(([key, label]) => form.appendChild(createField(key, label, "")));
     return;
   }
@@ -133,13 +149,13 @@ function renderExtraction(candidate, modelSource = "--", action = "") {
   $("modelSource").textContent = `模型来源：${modelSource}${action ? ` · ${action}` : ""}`;
 
   const badge = $("reviewBadge");
-  badge.textContent = candidate.review ? "待复核" : "已入表";
+  badge.textContent = candidate.review ? "待复核" : action === "synced" ? "已同步" : "已生成复核结果";
   badge.className = `badge ${candidate.review ? "review" : "pass"}`;
 
-  const reviewItems = candidate.reviewItems?.length ? candidate.reviewItems : ["关键字段完整；如需修正，可编辑后再次同步"];
+  const reviewItems = candidate.reviewItems?.length ? candidate.reviewItems : ["关键字段完整；HR 可继续编辑后确认同步"];
   $("reviewBox").classList.toggle("empty", !candidate.review);
   $("reviewList").innerHTML = reviewItems.map((item) => `<li>${escapeHtml(item)}</li>`).join("");
-  $("reviewBtn").disabled = false;
+  $("syncBtn").disabled = false;
 }
 
 function createField(key, label, value) {
@@ -269,6 +285,10 @@ function download(path) {
   link.remove();
 }
 
+document.querySelectorAll(".tab-btn").forEach((button) => {
+  button.addEventListener("click", () => switchTab(button.dataset.tab));
+});
+
 document.querySelectorAll(".sample-btn").forEach((button) => {
   button.addEventListener("click", () => {
     $("messageInput").value = samples[Number(button.dataset.sample)];
@@ -286,9 +306,9 @@ document.querySelectorAll(".segment").forEach((button) => {
   });
 });
 
-$("parseBtn").addEventListener("click", parseAndSync);
-$("reviewForm").addEventListener("submit", reviewCurrent);
-$("reviewBtn").addEventListener("click", () => $("reviewForm").requestSubmit());
+$("parseBtn").addEventListener("click", parseCandidate);
+$("reviewForm").addEventListener("submit", syncReviewedCandidate);
+$("syncBtn").addEventListener("click", () => $("reviewForm").requestSubmit());
 $("resetBtn").addEventListener("click", resetData);
 $("refreshBtn").addEventListener("click", async () => {
   await Promise.all([loadCandidates(), loadDashboard()]);
