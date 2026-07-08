@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RecruitFlow AI｜招聘流程自动化助手</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">Python Backend + AI Agent</p>
+        <h1>RecruitFlow AI｜招聘流程自动化助手</h1>
+        <p class="subtitle">面向企业微信与腾讯文档场景的低成本 AI 招聘数据自动化 Demo</p>
+      </div>
+      <div class="status-line">
+        <span class="status-dot"></span>
+        <span id="serverStatus">连接中</span>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="panel input-panel">
+        <div class="panel-head">
+          <div>
+            <p class="panel-kicker">WeCom Adapter</p>
+            <h2>企微消息入口</h2>
+          </div>
+          <div class="sample-row">
+            <button class="icon-btn sample-btn" data-sample="0" title="新增候选人">1</button>
+            <button class="icon-btn sample-btn" data-sample="1" title="面试通过">2</button>
+            <button class="icon-btn sample-btn" data-sample="2" title="候选人放弃">3</button>
+            <button class="icon-btn sample-btn" data-sample="3" title="低置信待复核">?</button>
+            <button class="icon-btn sample-btn" data-sample="4" title="Offer 到岗">5</button>
+          </div>
+        </div>
+        <p class="help-text">请粘贴企业微信私聊或招聘群中的候选人沟通内容，系统将自动识别候选人信息并同步至招聘表。</p>
+        <textarea id="messageInput" spellcheck="false"></textarea>
+        <div class="action-row">
+          <button id="parseBtn" class="primary-btn">解析并同步</button>
+          <div class="button-group">
+            <button id="exportCandidatesBtn" class="ghost-btn">导出招聘表 CSV</button>
+            <button id="exportLogsBtn" class="ghost-btn">导出日志 CSV</button>
+            <button id="resetBtn" class="ghost-btn">重置示例数据</button>
+          </div>
+        </div>
+        <div class="api-flow">
+          <span>POST /api/parse</span>
+          <span>LLM / 本地抽取</span>
+          <span>JSON 表格写入</span>
+          <span>GET /api/dashboard</span>
+        </div>
+      </section>
+
+      <section class="panel extract-panel">
+        <div class="panel-head">
+          <div>
+            <p class="panel-kicker">Extraction API</p>
+            <h2>结构化抽取结果</h2>
+          </div>
+          <span id="reviewBadge" class="badge">待解析</span>
+        </div>
+        <div class="confidence-box">
+          <div>
+            <span>置信度</span>
+            <strong id="confidenceText">--</strong>
+          </div>
+          <div class="track">
+            <div id="confidenceBar" class="fill"></div>
+          </div>
+          <small id="modelSource">模型来源：--</small>
+        </div>
+        <form id="reviewForm" class="edit-grid"></form>
+        <div id="reviewBox" class="review-box">
+          <div class="review-head">
+            <div>
+              <p class="panel-kicker">Review Queue</p>
+              <h3>待复核字段</h3>
+            </div>
+            <button id="reviewBtn" class="ghost-btn" disabled>复核通过并同步</button>
+          </div>
+          <ul id="reviewList"></ul>
+        </div>
+      </section>
+
+      <section class="panel sheet-panel">
+        <div class="panel-head">
+          <div>
+            <p class="panel-kicker">Tencent Docs Adapter</p>
+            <h2>招聘在线表</h2>
+          </div>
+          <div class="segmented">
+            <button class="segment active" data-view="hr">HR</button>
+            <button class="segment" data-view="manager">管理层</button>
+          </div>
+        </div>
+        <p id="viewHint" class="help-text">HR 视图：查看本人负责岗位和候选人数据。</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>候选人</th>
+                <th>岗位</th>
+                <th>阶段</th>
+                <th>来源</th>
+                <th>薪资</th>
+                <th>状态</th>
+              </tr>
+            </thead>
+            <tbody id="candidateTable"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel dashboard-panel">
+        <div class="panel-head">
+          <div>
+            <p class="panel-kicker">Dashboard API</p>
+            <h2>实时招聘看板</h2>
+          </div>
+          <button id="refreshBtn" class="ghost-btn">刷新</button>
+        </div>
+        <div id="kpiGrid" class="kpi-grid"></div>
+        <div class="chart-grid">
+          <div class="chart-block">
+            <h3>招聘漏斗</h3>
+            <div id="funnelChart" class="bar-stack"></div>
+          </div>
+          <div class="chart-block">
+            <h3>渠道转化</h3>
+            <div id="channelChart" class="bar-stack"></div>
+          </div>
+        </div>
+        <div class="insight-grid">
+          <div>
+            <h3>异常预警</h3>
+            <ul id="alertList" class="compact-list"></ul>
+          </div>
+          <div>
+            <h3>变更日志</h3>
+            <ul id="logList" class="compact-list"></ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel assistant-panel">
+        <div class="panel-head">
+          <div>
+            <p class="panel-kicker">RAG + Interview Scoring</p>
+            <h2>招聘知识库与面试评分</h2>
+          </div>
+        </div>
+        <div class="assistant-grid">
+          <div>
+            <h3>招聘 RAG 知识库问答</h3>
+            <textarea id="askInput" class="mini-textarea" spellcheck="false">算法工程师一面应该重点考察什么？</textarea>
+            <button id="askBtn" class="primary-btn">提问</button>
+            <div id="askResult" class="result-box">等待提问</div>
+          </div>
+          <div>
+            <h3>面试智能辅助评分</h3>
+            <p class="help-text">AI 评分仅作为辅助参考，不作为最终录用决策依据。</p>
+            <textarea id="scoreInput" class="mini-textarea" spellcheck="false">候选人熟悉 Python 和 PyTorch，有模型部署经验，但沟通表达一般，算法基础中等。</textarea>
+            <button id="scoreBtn" class="primary-btn">生成评分</button>
+            <div id="scoreResult" class="result-box">AI 面试评分仅作为辅助参考，不作为最终录用决策依据。</div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

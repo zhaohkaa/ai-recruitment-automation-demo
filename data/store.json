@@ -1,0 +1,131 @@
+{
+  "candidates": [
+    {
+      "id": "C-1001",
+      "name": "陈然",
+      "role": "算法工程师",
+      "phone": "13600002222",
+      "wechat": "",
+      "contact": "13600002222",
+      "source": "内推",
+      "stage": "待二面",
+      "interviewTime": "7月10日 15:00",
+      "salary": "35k",
+      "evaluation": "模型经验扎实，表达清楚",
+      "abandonReason": "",
+      "owner": "小周",
+      "confidence": 0.9,
+      "review": false,
+      "reviewItems": [],
+      "updatedAt": "07-08 09:20",
+      "cycleDays": 5
+    },
+    {
+      "id": "C-1002",
+      "name": "吴珊",
+      "role": "数据分析师",
+      "phone": "15900001111",
+      "wechat": "",
+      "contact": "15900001111",
+      "source": "拉勾",
+      "stage": "Offer中",
+      "interviewTime": "7月9日 11:00",
+      "salary": "18k",
+      "evaluation": "业务理解好，SQL 熟练",
+      "abandonReason": "",
+      "owner": "小周",
+      "confidence": 0.88,
+      "review": false,
+      "reviewItems": [],
+      "updatedAt": "07-08 10:16",
+      "cycleDays": 7
+    },
+    {
+      "id": "C-1003",
+      "name": "刘帆",
+      "role": "前端开发",
+      "phone": "",
+      "wechat": "liufan_fe",
+      "contact": "liufan_fe",
+      "source": "Boss直聘",
+      "stage": "简历筛选",
+      "interviewTime": "",
+      "salary": "22k",
+      "evaluation": "作品集完整，React 项目较多",
+      "abandonReason": "",
+      "owner": "小周",
+      "confidence": 0.76,
+      "review": false,
+      "reviewItems": [],
+      "updatedAt": "07-08 11:45",
+      "cycleDays": 3
+    },
+    {
+      "id": "C-1004",
+      "name": "高远",
+      "role": "后端开发",
+      "phone": "13700003333",
+      "wechat": "",
+      "contact": "13700003333",
+      "source": "猎聘",
+      "stage": "已入职",
+      "interviewTime": "7月2日 10:30",
+      "salary": "28k",
+      "evaluation": "架构经验匹配，稳定性强",
+      "abandonReason": "",
+      "owner": "赵敏",
+      "confidence": 0.93,
+      "review": false,
+      "reviewItems": [],
+      "updatedAt": "07-08 08:44",
+      "cycleDays": 11
+    }
+  ],
+  "logs": [
+    {
+      "type": "新增候选人",
+      "candidateName": "刘帆",
+      "role": "前端开发",
+      "changedFields": [
+        {
+          "field": "候选人",
+          "oldValue": "",
+          "newValue": "刘帆"
+        }
+      ],
+      "sourceMessage": "历史演示数据",
+      "operator": "小周",
+      "operatedAt": "07-08 11:45"
+    },
+    {
+      "type": "更新候选人状态",
+      "candidateName": "吴珊",
+      "role": "数据分析师",
+      "changedFields": [
+        {
+          "field": "stage",
+          "oldValue": "待二面",
+          "newValue": "Offer中"
+        }
+      ],
+      "sourceMessage": "历史演示数据",
+      "operator": "小周",
+      "operatedAt": "07-08 10:16"
+    },
+    {
+      "type": "Offer 到岗",
+      "candidateName": "高远",
+      "role": "后端开发",
+      "changedFields": [
+        {
+          "field": "stage",
+          "oldValue": "Offer中",
+          "newValue": "已入职"
+        }
+      ],
+      "sourceMessage": "历史演示数据",
+      "operator": "赵敏",
+      "operatedAt": "07-08 08:44"
+    }
+  ]
+}
