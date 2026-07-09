@@ -1,10 +1,10 @@
-# AI 招聘自动化 MVP Demo
+# RecruitFlow AI｜招聘流程自动化 Agent Workflow
 
-本项目是一个面向企业微信与腾讯文档招聘场景的 AI 招聘自动化 Demo，主要用于解决 HR 在招聘过程中手动记录候选人信息、人工同步招聘表、数据遗漏、状态更新不及时和统计效率低的问题。
+本项目是一个面向企业微信与腾讯文档招聘场景的受控式招聘自动化 Agent Workflow Demo，主要用于解决 HR 在招聘过程中手动记录候选人信息、人工同步招聘表、数据遗漏、状态更新不及时和统计效率低的问题。
 
-系统通过模拟企业微信招聘消息输入，自动抽取候选人结构化信息，计算字段置信度，对低置信度内容进行待复核标记，并自动同步至招聘数据表，最终生成招聘看板、渠道转化分析、异常预警和变更日志。
+系统通过 RecruitmentOrchestrator 统一调度消息抽取、数据同步、看板分析、RAG 知识库问答和面试辅助评分等子 Agent。AI 负责抽取、分析和建议，关键节点保留 HR 人工复核，避免将招聘场景包装成完全自主决策系统。
 
-这是一个 MVP Demo，不是完整生产 ATS。它重点验证“企微招聘消息 → AI 抽取 → HR 复核 → 招聘表同步 → 看板分析”的核心闭环。
+这是一个 MVP Demo，不是完整生产 ATS。它重点验证“企微招聘消息 → Orchestrator 调度 → AI 抽取 → HR 复核 → 招聘表同步 → 看板分析”的核心闭环。
 
 ## 项目亮点
 
@@ -27,6 +27,38 @@
 - 接口设计：REST API
 - 部署方式：本地运行，可扩展至云服务器部署
 
+## Agent Workflow 架构说明
+
+本项目采用受控式 Agent Workflow 架构，而非完全开放式自主 Agent。
+
+系统将招聘流程拆解为多个可控子 Agent：
+
+| Agent | 职责 |
+|---|---|
+| RecruitmentOrchestrator | 招聘流程编排，根据任务类型调度不同子 Agent |
+| MessageExtractionAgent | 从企业微信招聘消息中抽取候选人结构化信息 |
+| DataSyncAgent | 将候选人数据同步到招聘表，并记录变更日志 |
+| DashboardAnalysisAgent | 基于招聘数据生成看板指标和异常预警 |
+| RecruitmentRAGAgent | 基于岗位 JD、面试标准、薪资区间等知识库回答 HR 问题 |
+| InterviewScoringAgent | 根据面试评价生成辅助评分、风险标签和复核建议 |
+
+之所以采用受控式 Agent Workflow，是因为招聘数据涉及候选人隐私、薪资和录用决策。系统在关键节点保留 HR 人工复核，避免 AI 误写或自动化决策风险。
+
+```mermaid
+flowchart TD
+    A[企业微信招聘消息 / HR 输入] --> B[RecruitmentOrchestrator]
+    B --> C{任务识别}
+    C -->|候选人信息| D[MessageExtractionAgent]
+    C -->|知识库问题| E[RecruitmentRAGAgent]
+    C -->|面试评价| F[InterviewScoringAgent]
+    C -->|看板查询| G[DashboardAnalysisAgent]
+    D --> H[置信度判断]
+    H -->|高置信度| I[DataSyncAgent 同步招聘表]
+    H -->|低置信度| J[HR 人工复核]
+    J --> I
+    I --> K[招聘数据看板]
+```
+
 ## 已实现能力与生产环境替换方案
 
 | 能力模块 | Demo 当前实现 | 生产环境替换方式 |
@@ -44,7 +76,7 @@
 
 ```text
 ai-recruitment-app/
-├── server.py              # 后端服务、信息抽取 Agent、同步逻辑、看板接口
+├── server.py              # 后端服务、RecruitmentOrchestrator、子 Agent 与 API
 ├── README.md              # 项目说明与演示指南
 ├── static/
 │   ├── index.html         # 前端页面
@@ -93,9 +125,9 @@ PORT=8765 python3 server.py
 
 3. 点击“新增候选人”示例消息，模拟企业微信招聘群消息。
 
-4. 点击“解析”或“解析并同步”，查看系统自动抽取的候选人姓名、岗位、联系方式、来源渠道、面试阶段、薪资意向和面试评价。
+4. 点击“AI 解析”，查看系统自动抽取的候选人姓名、岗位、联系方式、来源渠道、面试阶段、薪资意向和面试评价。
 
-5. 查看置信度和待复核字段。对于低置信度内容，可在页面中编辑字段后点击“复核通过并同步”。
+5. 查看置信度和待复核字段。对于低置信度内容，可在页面中编辑字段后点击“确认同步到招聘表”。
 
 6. 查看招聘在线表，确认候选人已自动新增或更新。
 
@@ -105,7 +137,9 @@ PORT=8765 python3 server.py
 
 9. 进入面试智能评分模块，输入面试评价文本，查看系统生成的专业能力、沟通能力、岗位匹配度、综合评分、风险标签和建议。
 
-10. 使用 CSV 导出功能导出招聘表或变更日志。
+10. 在 AI 招聘助手中使用“Agent 统一任务入口”，分别尝试候选人消息、知识库问题、面试评分和看板查询，查看 Orchestrator 的任务识别与子 Agent 调用结果。
+
+11. 使用 CSV 导出功能导出招聘表或变更日志。
 
 AI 面试评分仅作为辅助参考，不作为最终录用决策依据。最终结果仍需由 HR 和面试官确认。
 
@@ -114,6 +148,7 @@ AI 面试评分仅作为辅助参考，不作为最终录用决策依据。最�
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/health` | 健康检查接口 |
+| POST | `/api/agent` | RecruitmentOrchestrator 统一 Agent 入口 |
 | POST | `/api/parse` | 招聘消息解析与同步接口 |
 | GET | `/api/candidates?view=hr` | 获取 HR 视图候选人列表 |
 | GET | `/api/candidates?view=manager` | 获取管理层视图候选人列表 |

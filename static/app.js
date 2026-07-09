@@ -6,6 +6,13 @@ const samples = [
   "招聘群：高远 后端开发，手机号 13700003333，Offer 已发后今天确认已入职，薪资 28k，来源猎聘。"
 ];
 
+const agentSamples = [
+  samples[0],
+  "算法工程师一面应该重点考察什么？",
+  "候选人熟悉 Python 和 PyTorch，有模型部署经验，但沟通表达一般，算法基础中等。",
+  "看板统计：现在招聘进度、渠道转化率和待复核情况怎么样？"
+];
+
 const fields = [
   ["name", "姓名"],
   ["role", "岗位"],
@@ -57,7 +64,9 @@ function switchTab(tabName) {
 async function loadInitial() {
   try {
     const health = await api("/api/health");
-    $("serverStatus").textContent = health.llm ? "后端已连接 · LLM API 模式" : "后端已连接 · 本地规则兜底模式";
+    const modeText = health.llm ? "LLM API 模式" : "本地规则兜底模式";
+    const archText = health.architecture === "controlled-agent-workflow" ? "受控式 Agent Workflow" : "后端 Demo";
+    $("serverStatus").textContent = `后端已连接 · ${archText} · ${modeText}`;
     $("messageInput").value = samples[0];
     await Promise.all([loadCandidates(), loadDashboard()]);
   } catch (error) {
@@ -276,6 +285,69 @@ async function scoreInterview() {
   `;
 }
 
+async function runAgentWorkflow() {
+  const text = $("agentInput").value.trim();
+  if (!text) return;
+  $("agentRunBtn").disabled = true;
+  $("agentRunBtn").textContent = "Agent 调度中";
+  try {
+    const data = await api("/api/agent", {
+      method: "POST",
+      body: JSON.stringify({ text })
+    });
+    renderAgentResult(data);
+    if (data.task_type === "extract_candidate" && data.result) {
+      lastExtraction = data.result;
+      renderExtraction(data.result, data.modelSource, data.action);
+      await Promise.all([loadCandidates(), loadDashboard()]);
+    }
+    if (data.task_type === "dashboard_query" && data.result?.kpis) {
+      renderDashboard(data.result);
+    }
+  } finally {
+    $("agentRunBtn").disabled = false;
+    $("agentRunBtn").textContent = "运行 Agent Workflow";
+  }
+}
+
+function renderAgentResult(data) {
+  const calledAgents = data.called_agents?.length ? data.called_agents.join(" → ") : "未调用子 Agent";
+  const reviewText = data.human_review_required ? "需要 HR 人工复核" : "无需强制复核";
+  $("agentResult").innerHTML = `
+    <div class="agent-meta">
+      <span>任务类型：${escapeHtml(data.task_type)}</span>
+      <span>调用 Agent：${escapeHtml(calledAgents)}</span>
+      <span>控制点：${escapeHtml(reviewText)}</span>
+    </div>
+    <pre>${escapeHtml(JSON.stringify(formatAgentResult(data), null, 2))}</pre>
+  `;
+}
+
+function formatAgentResult(data) {
+  if (data.task_type === "extract_candidate") {
+    const candidate = data.result || {};
+    return {
+      name: candidate.name,
+      role: candidate.role,
+      phone: candidate.phone,
+      source: candidate.source,
+      stage: candidate.stage,
+      salary: candidate.salary,
+      confidence: candidate.confidence,
+      review: candidate.review,
+      reviewItems: candidate.reviewItems || [],
+      action: data.action
+    };
+  }
+  if (data.task_type === "dashboard_query") {
+    return {
+      kpis: data.result?.kpis || [],
+      alerts: data.result?.alerts || []
+    };
+  }
+  return data.result;
+}
+
 function download(path) {
   const link = document.createElement("a");
   link.href = path;
@@ -292,6 +364,12 @@ document.querySelectorAll(".tab-btn").forEach((button) => {
 document.querySelectorAll(".sample-btn").forEach((button) => {
   button.addEventListener("click", () => {
     $("messageInput").value = samples[Number(button.dataset.sample)];
+  });
+});
+
+document.querySelectorAll(".agent-sample-btn").forEach((button) => {
+  button.addEventListener("click", () => {
+    $("agentInput").value = agentSamples[Number(button.dataset.agentSample)];
   });
 });
 
@@ -317,6 +395,7 @@ $("exportCandidatesBtn").addEventListener("click", () => download("/api/export/c
 $("exportLogsBtn").addEventListener("click", () => download("/api/export/logs"));
 $("askBtn").addEventListener("click", askKnowledgeBase);
 $("scoreBtn").addEventListener("click", scoreInterview);
+$("agentRunBtn").addEventListener("click", runAgentWorkflow);
 
 renderExtraction(null);
 loadInitial();

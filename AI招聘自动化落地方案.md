@@ -32,7 +32,37 @@
 
 一期暂不做复杂权限系统、真实企业微信历史消息读取和真实腾讯文档授权写入。真实生产接入时，再根据企业是否已开通会话内容存档、自建应用消息回调、腾讯文档开放平台权限逐步替换 Demo Adapter。
 
-## 4. 核心模块设计
+## 4. 受控式 Agent Workflow 设计
+
+本方案不采用完全开放式自主 Agent，而采用受控式 Agent Workflow。原因是招聘场景涉及候选人隐私、薪资信息和录用决策，AI 不应直接做最终决策。
+
+系统通过 Recruitment Orchestrator 统一调度多个子 Agent，在提升自动化效率的同时，保留人工复核和数据审计机制。
+
+流程如下：
+
+```text
+招聘消息输入
+↓
+Recruitment Orchestrator Agent 统一调度
+↓
+根据任务类型调用不同子 Agent / 工具
+↓
+执行抽取、复核、同步、看板、RAG、评分等动作
+↓
+返回结果并更新招聘数据
+```
+
+子 Agent 分工：
+
+1. MessageExtractionAgent：企微消息抽取 Agent。
+2. DataSyncAgent：腾讯文档同步 Agent。
+3. DashboardAnalysisAgent：招聘看板分析 Agent。
+4. RecruitmentRAGAgent：招聘知识库 Agent。
+5. InterviewScoringAgent：面试评分 Agent。
+
+该设计适合招聘流程的原因是：AI 可以承担高频、重复、规则明确的数据整理和分析工作；对低置信度字段、薪资、评价和录用相关判断，则通过 HR 复核、变更日志和权限控制降低风险。
+
+## 5. 核心模块设计
 
 ### 模块 1：企微对话信息抽取 Agent
 
@@ -144,22 +174,24 @@ AI 能力：
 - 对专业能力、沟通适配度、岗位匹配度打分。
 - 低分或低置信度评分强制人工复核。
 
-## 5. 技术架构
+## 6. 技术架构
 
 ```mermaid
 flowchart LR
   A["企业微信私聊 / 招聘群 / HR 转发"] --> B["WeCom Adapter"]
-  B --> C["LLM 信息抽取 Agent"]
+  B --> O["Recruitment Orchestrator Agent"]
+  O --> C["MessageExtractionAgent"]
   C --> D{"置信度 >= 阈值"}
-  D -- 是 --> E["Tencent Docs Sync Agent"]
+  D -- 是 --> E["DataSyncAgent"]
   D -- 否 --> F["HR 待复核队列"]
   F --> E
   E --> G["招聘在线表"]
-  G --> H["数据看板 Agent"]
+  G --> H["DashboardAnalysisAgent"]
   G --> I["变更日志"]
-  J["JD / 面试题 / 话术"] --> K["RAG 知识库"]
-  K --> C
-  K --> L["面试评分 Agent"]
+  O --> K["RecruitmentRAGAgent"]
+  J["JD / 面试题 / 话术"] --> K
+  O --> L["InterviewScoringAgent"]
+  K --> L
 ```
 
 生产环境组件建议：
@@ -174,7 +206,7 @@ flowchart LR
 | 可视化 | 腾讯文档图表 / 前端轻量图表 |
 | 知识库 | 文档分块 + 向量检索，优先使用现有文档空间 |
 
-## 6. AI Prompt 设计
+## 7. AI Prompt 设计
 
 抽取 Agent 的核心 Prompt 应要求模型严格输出 JSON，不能自由发挥。
 
@@ -200,7 +232,7 @@ confidence, needs_review, review_items
 - 置信度低于 0.75，进入待复核。
 - 姓名、岗位、联系方式三类关键字段缺失，进入待复核。
 
-## 7. 成本控制方案
+## 8. 成本控制方案
 
 低成本原则：
 
@@ -223,7 +255,7 @@ confidence, needs_review, review_items
 
 在小规模招聘团队中，若每天处理 100 条以内招聘消息，AI 抽取的 API 成本通常远低于人工重复录入成本。真正需要花钱的部分主要是模型调用量和企业已有接口权限，均可按量逐步扩大。
 
-## 8. 合规与权限
+## 9. 合规与权限
 
 招聘数据涉及个人信息，落地时必须注意：
 
@@ -239,7 +271,7 @@ confidence, needs_review, review_items
 - 企业微信开发者文档：https://developer.work.weixin.qq.com/document
 - 腾讯文档开放平台：https://docs.qq.com/open/document
 
-## 9. 三天作业交付计划
+## 10. 三天作业交付计划
 
 第 1 天：
 
@@ -264,7 +296,8 @@ confidence, needs_review, review_items
 本次已提供一个可本地运行的前后端一体 Demo：
 
 - 输入企微聊天文本。
-- 点击“解析并同步”。
+- 点击“AI 解析”，查看抽取结果、置信度和待复核字段。
+- HR 编辑确认后点击“确认同步到招聘表”。
 - 前端通过 `POST /api/parse` 调用 Python 后端。
 - 后端自动生成结构化候选人信息、计算置信度并去重写入。
 - 置信度低的内容进入待复核，可通过 `POST /api/review` 人工确认。

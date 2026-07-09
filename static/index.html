@@ -3,15 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>RecruitFlow AI｜招聘流程自动化助手</title>
+    <title>RecruitFlow AI｜招聘流程自动化 Agent Workflow</title>
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
     <header class="topbar">
       <div>
         <p class="eyebrow">RecruitFlow AI</p>
-        <h1>RecruitFlow AI｜招聘流程自动化助手</h1>
-        <p class="subtitle">面向企业微信与腾讯文档场景的低成本 AI 招聘数据自动化 Demo</p>
+        <h1>RecruitFlow AI｜招聘流程自动化 Agent Workflow</h1>
+        <p class="subtitle">面向企业微信与腾讯文档场景的受控式 AI 招聘流程自动化 Demo</p>
       </div>
       <div class="status-line">
         <span class="status-dot"></span>
@@ -34,6 +34,22 @@
           <span><strong>3</strong> HR 复核</span>
           <span><strong>4</strong> 同步招聘表</span>
         </div>
+
+        <details class="workflow-card">
+          <summary>查看 Agent Workflow 架构</summary>
+          <div class="workflow-body">
+            <div class="orchestrator-node">Recruitment Orchestrator Agent</div>
+            <div class="workflow-arrow">任务识别后调用子 Agent</div>
+            <div class="agent-grid">
+              <div><strong>MessageExtractionAgent</strong><span>企微消息抽取</span></div>
+              <div><strong>DataSyncAgent</strong><span>招聘表同步</span></div>
+              <div><strong>DashboardAnalysisAgent</strong><span>看板分析</span></div>
+              <div><strong>RecruitmentRAGAgent</strong><span>知识库问答</span></div>
+              <div><strong>InterviewScoringAgent</strong><span>面试辅助评分</span></div>
+            </div>
+            <p>这是受控式 Agent Workflow：AI 负责抽取、分析和建议，低置信度与录用相关判断保留 HR 人工复核。</p>
+          </div>
+        </details>
 
         <div class="entry-grid">
           <section class="panel input-panel">
@@ -186,6 +202,24 @@
               <p class="panel-kicker">AI Assistant</p>
               <h2>AI 招聘助手</h2>
             </div>
+          </div>
+          <div class="agent-console">
+            <div class="console-head">
+              <div>
+                <h3>Agent 统一任务入口</h3>
+                <p class="help-text">输入任意招聘相关任务，Orchestrator 会自动判断是候选人抽取、知识库问答、面试评分还是看板查询。</p>
+              </div>
+              <span class="badge pass">RecruitmentOrchestrator</span>
+            </div>
+            <div class="sample-row">
+              <button class="agent-sample-btn" data-agent-sample="0">处理一条候选人消息</button>
+              <button class="agent-sample-btn" data-agent-sample="1">问一个面试问题</button>
+              <button class="agent-sample-btn" data-agent-sample="2">生成面试评分</button>
+              <button class="agent-sample-btn" data-agent-sample="3">查看招聘统计</button>
+            </div>
+            <textarea id="agentInput" class="mini-textarea" spellcheck="false">算法工程师一面应该重点考察什么？</textarea>
+            <button id="agentRunBtn" class="primary-btn">运行 Agent Workflow</button>
+            <div id="agentResult" class="result-box agent-result">等待 Orchestrator 调度</div>
           </div>
           <div class="assistant-grid">
             <div>

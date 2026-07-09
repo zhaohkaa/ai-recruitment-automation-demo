@@ -21,6 +21,7 @@ import re
 import csv
 import io
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -39,6 +40,7 @@ HOST = "127.0.0.1"
 PORT = int(os.getenv("PORT", "8000"))
 CONFIDENCE_THRESHOLD = 0.75
 KNOWLEDGE_DIR = ROOT / "knowledge_base"
+STORE_LOCK = threading.RLock()
 
 
 STANDARD_STAGES = [
@@ -228,20 +230,24 @@ def ensure_store() -> None:
 
 
 def read_store() -> dict[str, Any]:
-    ensure_store()
-    store = json.loads(STORE_PATH.read_text(encoding="utf-8"))
-    store.setdefault("candidates", [])
-    store.setdefault("logs", [])
-    store["logs"] = [normalize_log_entry(log) for log in store["logs"]]
-    for candidate in store["candidates"]:
-        candidate["stage"] = normalize_stage(candidate.get("stage", ""))
-        candidate["contact"] = candidate.get("phone") or candidate.get("wechat") or candidate.get("contact", "")
-    return store
+    with STORE_LOCK:
+        ensure_store()
+        store = json.loads(STORE_PATH.read_text(encoding="utf-8"))
+        store.setdefault("candidates", [])
+        store.setdefault("logs", [])
+        store["logs"] = [normalize_log_entry(log) for log in store["logs"]]
+        for candidate in store["candidates"]:
+            candidate["stage"] = normalize_stage(candidate.get("stage", ""))
+            candidate["contact"] = candidate.get("phone") or candidate.get("wechat") or candidate.get("contact", "")
+        return store
 
 
 def write_store(store: dict[str, Any]) -> None:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    STORE_PATH.write_text(json.dumps(store, ensure_ascii=False, indent=2), encoding="utf-8")
+    with STORE_LOCK:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        tmp_path = STORE_PATH.with_suffix(".json.tmp")
+        tmp_path.write_text(json.dumps(store, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp_path, STORE_PATH)
 
 
 def find_first(text: str, patterns: list[str]) -> str:
@@ -503,7 +509,7 @@ class ExtractResult:
 
 
 class RecruitmentExtractor:
-    """Local extractor with an optional OpenAI-compatible LLM adapter."""
+    """MessageExtractionAgent: local extractor with an optional LLM adapter."""
 
     def parse(self, message: str) -> ExtractResult:
         if os.getenv("OPENAI_API_KEY"):
@@ -631,57 +637,58 @@ class RecruitmentExtractor:
 
 
 class TencentDocsAdapter:
-    """Demo adapter that persists rows to JSON.
+    """DataSyncAgent: demo adapter that persists rows to JSON.
 
     Production replacement: call Tencent Docs Open API here.
     """
 
     def upsert_candidate(self, extraction: dict[str, Any]) -> dict[str, Any]:
-        store = read_store()
-        candidates = store["candidates"]
-        extraction["stage"] = normalize_stage(extraction.get("stage", ""))
-        extraction["name"] = clean_name(extraction.get("name", ""))
-        extraction["contact"] = extraction.get("phone") or extraction.get("wechat") or extraction.get("contact", "")
-        extraction["reviewItems"] = build_review_items(extraction)
-        extraction["review"] = extraction.get("confidence", 0) < CONFIDENCE_THRESHOLD or bool(extraction["reviewItems"])
-        key = self._candidate_key(extraction)
-        existing_index = self._find_existing(candidates, key)
+        with STORE_LOCK:
+            store = read_store()
+            candidates = store["candidates"]
+            extraction["stage"] = normalize_stage(extraction.get("stage", ""))
+            extraction["name"] = clean_name(extraction.get("name", ""))
+            extraction["contact"] = extraction.get("phone") or extraction.get("wechat") or extraction.get("contact", "")
+            extraction["reviewItems"] = build_review_items(extraction)
+            extraction["review"] = extraction.get("confidence", 0) < CONFIDENCE_THRESHOLD or bool(extraction["reviewItems"])
+            key = self._candidate_key(extraction)
+            existing_index = self._find_existing(candidates, key)
 
-        if existing_index >= 0:
-            previous = candidates[existing_index]
-            merged = previous | {key: value for key, value in extraction.items() if value not in ("", None)}
-            merged["id"] = previous["id"]
-            merged["updatedAt"] = now_text()
-            changed_fields = self._changed_fields(previous, merged)
-            candidates[existing_index] = merged
-            store["logs"].insert(
-                0,
-                make_log(
-                    operation_type_for(merged, changed_fields, is_new=False),
-                    merged,
-                    changed_fields,
-                    extraction.get("sourceMessage", ""),
-                ),
-            )
-            action = "updated"
-            candidate = merged
-        else:
-            candidate = extraction | {"id": self._next_id(candidates), "updatedAt": now_text()}
-            candidates.insert(0, candidate)
-            changed_fields = [
-                {"field": field, "oldValue": "", "newValue": candidate.get(field, "")}
-                for field in ["name", "role", "phone", "wechat", "source", "stage", "salary"]
-                if candidate.get(field)
-            ]
-            store["logs"].insert(
-                0,
-                make_log("新增候选人", candidate, changed_fields, extraction.get("sourceMessage", "")),
-            )
-            action = "created"
+            if existing_index >= 0:
+                previous = candidates[existing_index]
+                merged = previous | {key: value for key, value in extraction.items() if value not in ("", None)}
+                merged["id"] = previous["id"]
+                merged["updatedAt"] = now_text()
+                changed_fields = self._changed_fields(previous, merged)
+                candidates[existing_index] = merged
+                store["logs"].insert(
+                    0,
+                    make_log(
+                        operation_type_for(merged, changed_fields, is_new=False),
+                        merged,
+                        changed_fields,
+                        extraction.get("sourceMessage", ""),
+                    ),
+                )
+                action = "updated"
+                candidate = merged
+            else:
+                candidate = extraction | {"id": self._next_id(candidates), "updatedAt": now_text()}
+                candidates.insert(0, candidate)
+                changed_fields = [
+                    {"field": field, "oldValue": "", "newValue": candidate.get(field, "")}
+                    for field in ["name", "role", "phone", "wechat", "source", "stage", "salary"]
+                    if candidate.get(field)
+                ]
+                store["logs"].insert(
+                    0,
+                    make_log("新增候选人", candidate, changed_fields, extraction.get("sourceMessage", "")),
+                )
+                action = "created"
 
-        store["logs"] = store["logs"][:20]
-        write_store(store)
-        return {"action": action, "candidate": candidate}
+            store["logs"] = store["logs"][:20]
+            write_store(store)
+            return {"action": action, "candidate": candidate}
 
     def list_candidates(self, view: str = "manager") -> list[dict[str, Any]]:
         candidates = read_store()["candidates"]
@@ -690,31 +697,33 @@ class TencentDocsAdapter:
         return candidates
 
     def review_candidate(self, candidate_id: str, fields: dict[str, Any]) -> dict[str, Any]:
-        store = read_store()
-        for index, candidate in enumerate(store["candidates"]):
-            if candidate["id"] == candidate_id:
-                previous = candidate.copy()
-                if fields.get("stage"):
-                    fields["stage"] = normalize_stage(str(fields["stage"]))
-                if fields.get("name"):
-                    fields["name"] = clean_name(str(fields["name"])) or str(fields["name"]).strip()
-                updated = candidate | {key: value for key, value in fields.items() if value not in (None, "")}
-                updated["contact"] = updated.get("phone") or updated.get("wechat") or updated.get("contact", "")
-                updated["reviewItems"] = []
-                updated["review"] = False
-                updated["confidence"] = max(float(updated.get("confidence", 0.75)), 0.82)
-                updated["updatedAt"] = now_text()
-                changed_fields = self._changed_fields(previous, updated)
-                store["candidates"][index] = updated
-                store["logs"].insert(0, make_log("复核通过", updated, changed_fields, updated.get("sourceMessage", ""), operator="HR"))
-                store["logs"] = store["logs"][:20]
-                write_store(store)
-                return updated
-        raise KeyError(candidate_id)
+        with STORE_LOCK:
+            store = read_store()
+            for index, candidate in enumerate(store["candidates"]):
+                if candidate["id"] == candidate_id:
+                    previous = candidate.copy()
+                    if fields.get("stage"):
+                        fields["stage"] = normalize_stage(str(fields["stage"]))
+                    if fields.get("name"):
+                        fields["name"] = clean_name(str(fields["name"])) or str(fields["name"]).strip()
+                    updated = candidate | {key: value for key, value in fields.items() if value not in (None, "")}
+                    updated["contact"] = updated.get("phone") or updated.get("wechat") or updated.get("contact", "")
+                    updated["reviewItems"] = []
+                    updated["review"] = False
+                    updated["confidence"] = max(float(updated.get("confidence", 0.75)), 0.82)
+                    updated["updatedAt"] = now_text()
+                    changed_fields = self._changed_fields(previous, updated)
+                    store["candidates"][index] = updated
+                    store["logs"].insert(0, make_log("复核通过", updated, changed_fields, updated.get("sourceMessage", ""), operator="HR"))
+                    store["logs"] = store["logs"][:20]
+                    write_store(store)
+                    return updated
+            raise KeyError(candidate_id)
 
     def reset(self) -> dict[str, Any]:
-        write_store(SEED_STORE)
-        return read_store()
+        with STORE_LOCK:
+            write_store(SEED_STORE)
+            return read_store()
 
     def logs(self) -> list[str]:
         return read_store()["logs"]
@@ -759,6 +768,8 @@ class TencentDocsAdapter:
 
 
 class DashboardService:
+    """DashboardAnalysisAgent: builds metrics and controlled risk alerts."""
+
     def build(self) -> dict[str, Any]:
         store = read_store()
         candidates = store["candidates"]
@@ -868,6 +879,8 @@ class DashboardService:
 
 
 class KnowledgeBaseService:
+    """RecruitmentRAGAgent: lightweight recruitment knowledge retrieval."""
+
     def ask(self, question: str) -> dict[str, Any]:
         documents = self._load_documents()
         scored = []
@@ -911,6 +924,8 @@ class KnowledgeBaseService:
 
 
 class InterviewScoreService:
+    """InterviewScoringAgent: auxiliary scoring, never final hiring decision."""
+
     def score(self, evaluation: str) -> dict[str, Any]:
         text = evaluation or ""
         professional = 72
@@ -951,11 +966,131 @@ class InterviewScoreService:
         }
 
 
-extractor = RecruitmentExtractor()
-docs_adapter = TencentDocsAdapter()
-dashboard = DashboardService()
-knowledge_base = KnowledgeBaseService()
-score_service = InterviewScoreService()
+class RecruitmentOrchestrator:
+    """
+    招聘流程编排 Agent。
+    负责识别任务类型，并调用对应的子 Agent / 工具。
+    这是一个受控式 Agent Workflow，不是完全自主决策 Agent。
+    """
+
+    def __init__(
+        self,
+        extractor: RecruitmentExtractor,
+        docs_adapter: TencentDocsAdapter,
+        rag_agent: KnowledgeBaseService | None = None,
+        scoring_agent: InterviewScoreService | None = None,
+        dashboard_agent: DashboardService | None = None,
+    ):
+        self.extractor = extractor
+        self.docs_adapter = docs_adapter
+        self.rag_agent = rag_agent
+        self.scoring_agent = scoring_agent
+        self.dashboard_agent = dashboard_agent
+
+    def route_task(self, text: str) -> str:
+        """
+        根据输入内容判断任务类型。
+        返回值包括：extract_candidate、ask_knowledge、score_interview、
+        dashboard_query、unknown。
+        """
+
+        normalized = text.lower()
+        dashboard_keywords = ["看板", "统计", "转化率", "多少人", "招聘进度", "到岗率", "漏斗", "数据"]
+        knowledge_keywords = ["应该考察什么", "重点考察", "考察什么", "话术", "jd", "薪资区间", "面试题", "怎么沟通", "岗位要求", "知识库"]
+        scoring_keywords = ["评分", "打分", "专业能力", "岗位匹配", "沟通一般", "表达一般", "项目经验", "算法基础", "模型部署", "风险标签"]
+        extraction_keywords = ["候选人", "投递", "手机号", "手机", "微信", "面试", "offer", "薪资", "到岗", "放弃", "来源", "boss", "猎聘", "拉勾", "内推"]
+        contact_or_source_keywords = ["投递", "手机号", "手机", "微信", "来源", "boss", "猎聘", "拉勾", "内推", "offer 已发", "offer已发"]
+
+        if any(keyword in normalized for keyword in dashboard_keywords):
+            return "dashboard_query"
+        if any(keyword in normalized for keyword in knowledge_keywords):
+            return "ask_knowledge"
+        if any(keyword in normalized for keyword in scoring_keywords) and not any(keyword in normalized for keyword in contact_or_source_keywords):
+            return "score_interview"
+        if any(keyword in normalized for keyword in extraction_keywords):
+            return "extract_candidate"
+        return "unknown"
+
+    def run(self, text: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """根据任务类型调用对应子模块，并返回可审计的调用轨迹。"""
+
+        task_type = self.route_task(text)
+        envelope: dict[str, Any] = {
+            "task_type": task_type,
+            "agent": "RecruitmentOrchestrator",
+            "called_agents": [],
+            "controlled_workflow": True,
+            "human_review_required": False,
+        }
+
+        if task_type == "extract_candidate":
+            parsed_result = self.extractor.parse(text)
+            sync_result = self.docs_adapter.upsert_candidate(parsed_result.data)
+            candidate = sync_result["candidate"]
+            envelope.update(
+                {
+                    "called_agents": ["MessageExtractionAgent", "DataSyncAgent"],
+                    "action": sync_result["action"],
+                    "modelSource": parsed_result.model_source,
+                    "human_review_required": bool(candidate.get("review")),
+                    "result": candidate,
+                }
+            )
+            return envelope
+
+        if task_type == "ask_knowledge":
+            if not self.rag_agent:
+                envelope["result"] = {"error": "RecruitmentRAGAgent is not configured"}
+                return envelope
+            envelope["called_agents"] = ["RecruitmentRAGAgent"]
+            envelope["result"] = self.rag_agent.ask(text)
+            return envelope
+
+        if task_type == "score_interview":
+            if not self.scoring_agent:
+                envelope["result"] = {"error": "InterviewScoringAgent is not configured"}
+                return envelope
+            envelope["called_agents"] = ["InterviewScoringAgent"]
+            envelope["result"] = self.scoring_agent.score(text)
+            envelope["human_review_required"] = True
+            return envelope
+
+        if task_type == "dashboard_query":
+            if not self.dashboard_agent:
+                envelope["result"] = {"error": "DashboardAnalysisAgent is not configured"}
+                return envelope
+            envelope["called_agents"] = ["DashboardAnalysisAgent"]
+            envelope["result"] = self.dashboard_agent.build()
+            return envelope
+
+        envelope["result"] = {
+            "message": "未识别到明确招聘任务，请输入候选人消息、知识库问题、面试评价或看板查询。",
+            "supported_task_types": ["extract_candidate", "ask_knowledge", "score_interview", "dashboard_query"],
+        }
+        return envelope
+
+
+AGENT_NAMES = [
+    "MessageExtractionAgent",
+    "DataSyncAgent",
+    "DashboardAnalysisAgent",
+    "RecruitmentRAGAgent",
+    "InterviewScoringAgent",
+]
+
+MessageExtractionAgent = RecruitmentExtractor
+DataSyncAgent = TencentDocsAdapter
+DashboardAnalysisAgent = DashboardService
+RecruitmentRAGAgent = KnowledgeBaseService
+InterviewScoringAgent = InterviewScoreService
+
+
+extractor = MessageExtractionAgent()
+docs_adapter = DataSyncAgent()
+dashboard = DashboardAnalysisAgent()
+knowledge_base = RecruitmentRAGAgent()
+score_service = InterviewScoringAgent()
+orchestrator = RecruitmentOrchestrator(extractor, docs_adapter, knowledge_base, score_service, dashboard)
 
 
 class AppHandler(BaseHTTPRequestHandler):
@@ -964,7 +1099,16 @@ class AppHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/api/health":
-            self._json({"ok": True, "mode": "backend-demo", "llm": bool(os.getenv("OPENAI_API_KEY"))})
+            self._json(
+                {
+                    "ok": True,
+                    "mode": "backend-demo",
+                    "llm": bool(os.getenv("OPENAI_API_KEY")),
+                    "architecture": "controlled-agent-workflow",
+                    "orchestrator": "RecruitmentOrchestrator",
+                    "agents": AGENT_NAMES,
+                }
+            )
             return
         if parsed.path == "/api/candidates":
             query = urllib.parse.parse_qs(parsed.query)
@@ -986,6 +1130,13 @@ class AppHandler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         try:
             payload = self._read_json()
+            if parsed.path == "/api/agent":
+                text = str(payload.get("text") or payload.get("message") or "").strip()
+                if not text:
+                    self._json({"error": "text is required"}, status=400)
+                    return
+                self._json(orchestrator.run(text, payload))
+                return
             if parsed.path == "/api/parse":
                 message = str(payload.get("message", "")).strip()
                 if not message:
